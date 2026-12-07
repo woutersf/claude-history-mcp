@@ -1,52 +1,68 @@
-# Give Claude a search box for its own past
+# Giving Claude a search box for its own past
 
-Claude Code forgets. Every session starts clean, and the notes it saves to memory are short summaries written at the moment something seemed important. Months later, the detail you actually need (the exact command, the error, why we picked option B) is not in them.
+I built a small tool that lets Claude Code search everything I ever said to it. It is three public repos, it runs locally, and it took an afternoon.
 
-I read [The Bitter Lesson for agent memory](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory) and the argument stuck. Do not summarise at write time, because nobody knows yet which question the future will ask. Keep the raw log and let the model search it when the question comes. Claude Code already keeps that log: every session is a JSONL file in `~/.claude/projects`. It only needed a search box on top, and a copy, because Claude Code deletes old transcripts after 30 days.
+## The problem
 
-So I built one, in an afternoon, with Claude Code itself.
+Claude Code forgets. Every session starts empty. It has a memory feature, but that stores short notes written at the moment something seemed important. Three months later, the thing I need is the exact command, the error message or the reason we picked option B. That is never in the note.
 
-## What it is
+I read [The Bitter Lesson for agent memory](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory) and the idea stuck. Do not summarise when you write. Nobody knows yet which question the future will ask. Keep the raw log and search it when the question comes.
 
-Three small public repos:
+Claude Code already keeps that log. Every session is a JSONL file in `~/.claude/projects`. It just deletes them after 30 days, and it has no way to search them. So I fixed both.
 
-- [claude-history-mcp](https://github.com/woutersf/claude-history-mcp): a single Go binary. It copies transcript lines into SQLite with FTS5 full text search and serves four read-only MCP tools: `sessions_search`, `sessions_read`, `sessions_list` and `sessions_query` (read-only SQL).
-- [claude-skill-history-hooks](https://github.com/woutersf/claude-skill-history-hooks): hooks that queue every prompt and reply. A hook only appends one line to a file (about 6 ms) and starts a detached worker, so the session never waits for the database.
-- [claude-skill-history](https://github.com/woutersf/claude-skill-history): the MCP wiring, a skill, and a one line nudge at session start: search the log before you guess about past work.
+## What I built
 
-Install is three commands and a restart. No network calls, no LLM calls, no cloud. The database stays on your machine.
+Three repos, one job each.
 
-## Which content is worth indexing?
+- [claude-history-mcp](https://github.com/woutersf/claude-history-mcp): one Go binary. It copies the transcripts into SQLite with full text search and offers four read-only tools to Claude: search, read, list and query.
+- [claude-skill-history-hooks](https://github.com/woutersf/claude-skill-history-hooks): hooks that queue every prompt and reply. A hook only appends one line to a file, about 6 milliseconds, then a background worker does the indexing. The session never waits for the database.
+- [claude-skill-history](https://github.com/woutersf/claude-skill-history): wires the tool into Claude and tells it, at the start of every session, to search the log before it guesses about past work.
 
-I did not want to guess, so the binary has a `bench` command. I wrote 32 recall questions from my own sessions of the last 90 days, each with a known answer location, and compared index scopes by recall@5:
+No cloud, no network calls, no extra LLM calls. The database stays on my machine.
 
-| scope | recall | decisions and explanations | commands and errors | db size |
+## What is worth indexing?
+
+I did not want to guess, so I added a benchmark command. I wrote 32 questions from my own sessions of the last 90 days, each with a known answer, and compared what to index. Score is how often the right session shows up in the top 5.
+
+| What is indexed | Hit rate | Decisions and explanations | Commands and errors | Size |
 |---|---|---|---|---|
-| text only | 75% | 100% | 43% | 23 MB |
-| text + tool calls and results | 81% | 94% | 64% | 132 MB |
-| + subagent transcripts | 81% | 94% | 64% | 140 MB |
-| + thinking blocks | 81% | 94% | 64% | 140 MB |
+| Text only | 75% | 100% | 43% | 23 MB |
+| Text and tool calls | 81% | 94% | 64% | 132 MB |
+| Plus subagents | 81% | 94% | 64% | 140 MB |
+| Plus thinking blocks | 81% | 94% | 64% | 140 MB |
 
-Tool calls and results are worth the extra space, because "how did we fix that error" lives there. Thinking blocks add nothing, since Claude Code stores them redacted. Subagents did not move recall on my set, but they cost 8 MB, so they stay. 32 questions is a small sample, so treat this as a decent default, not a law.
+Tool calls are worth the space, because "how did we fix that error" lives there. Thinking blocks add nothing, Claude Code stores them redacted. Subagents did not help on my questions, but they cost 8 MB, so they stay. 32 questions is a small sample, so read this as a sensible default, not science.
 
-A full index of about 1,500 sessions (2.3 GB of raw JSONL) took 10 seconds and produced a 140 MB database.
+Indexing 1,500 sessions (2.3 GB of raw logs) took 10 seconds.
 
-## What changed in practice
+## Does it work?
 
-Asking "what did we decide about the repo names?" in the same session I built this in now makes Claude run `sessions_search`, find my answer from earlier that morning and quote it. No memory file involved.
+I asked Claude "what did we decide about the repo names?" in the same session where I built this. It searched the log, found my answer from that morning and quoted it. No memory note involved.
 
-## Caveats
+## Install
 
-- The database holds everything you typed or pasted, secrets included. There is no redaction. It is mode 600 and local; do not share it.
-- Search is keyword based (FTS5 with bm25), not semantic. Distinctive words work best.
-- Tool output is cut at 2000 characters per result.
+```
+curl -fsSL https://raw.githubusercontent.com/woutersf/claude-history-mcp/main/install.sh | sh
+claude-history sync
+/plugin marketplace add woutersf/woutersf-marketplace
+/plugin install history@woutersf-marketplace
+/plugin install history-hooks@woutersf-marketplace
+```
 
-Code is MIT licensed. Pull requests welcome.
+Restart Claude Code and you are done.
 
-## Links
+## Things to know
+
+The database holds everything you typed or pasted, secrets included. I did not add redaction. The file is local and only readable by you. Do not share it.
+
+Search is by keyword, not by meaning. Distinctive words work best. Tool output is cut at 2000 characters per result.
+
+## Try it and let me know
+
+The code is MIT licensed. If it breaks on your setup, or you have a smarter way to rank the results, tell me or open a pull request.
 
 - Original article: [The Bitter Lesson for agent memory](https://hatchery.build/blog/the-bitter-lesson-for-agent-memory)
-- Server and indexer: https://github.com/woutersf/claude-history-mcp
-- Hooks plugin: https://github.com/woutersf/claude-skill-history-hooks
-- MCP wiring and skill plugin: https://github.com/woutersf/claude-skill-history
-- Plugin marketplace: https://github.com/woutersf/woutersf-marketplace (`/plugin marketplace add woutersf/woutersf-marketplace`)
+- Server and indexer: [claude-history-mcp](https://github.com/woutersf/claude-history-mcp)
+- Hooks plugin: [claude-skill-history-hooks](https://github.com/woutersf/claude-skill-history-hooks)
+- Search and skill plugin: [claude-skill-history](https://github.com/woutersf/claude-skill-history)
+- My plugin marketplace: [woutersf-marketplace](https://github.com/woutersf/woutersf-marketplace)
