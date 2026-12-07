@@ -76,3 +76,8 @@ truncated to 2000 characters. There is no redaction. Never share the file. Searc
 MIT
 
 Made by [Frederik Wouters](https://frederikwouters.be/).
+
+## More skills
+
+More plugins and skills by the same author are in the marketplace
+[woutersf/woutersf-marketplace](https://github.com/woutersf/woutersf-marketplace).
