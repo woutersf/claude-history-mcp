@@ -74,3 +74,5 @@ truncated to 2000 characters. There is no redaction. Never share the file. Searc
 ## License
 
 MIT
+
+Made by [Frederik Wouters](https://frederikwouters.be/).
